@@ -1,0 +1,37 @@
+name: Sync fork
+
+on:
+  schedule:
+    - cron: "27 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: sync-fork
+
+jobs:
+  sync:
+    if: github.repository == 'matthias-hampel/rio' && github.ref == 'refs/heads/custom'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fast-forward main to upstream
+        run: |
+          set -euo pipefail
+          upstream=$(gh api repos/raphamorim/rio/git/ref/heads/main --jq .object.sha)
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$upstream" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" \
+              -f sha="$upstream" -F force=false --silent
+          fi
+          echo "main is at $upstream"
+
+      - name: Merge main into custom
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/merges" \
+            -f base=custom -f head=main -f commit_message="Merge main into custom" \
+            --jq '.sha'
