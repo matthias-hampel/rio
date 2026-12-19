@@ -179,12 +179,56 @@ impl<'de> Deserialize<'de> for WindowBlur {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum WindowDimension {
+    Pixels(i32),
+    Percent(#[serde(with = "percentage")] f64),
+}
+
+mod percentage {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        value: &f64,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&format!("{value}%"))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<f64, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        value
+            .strip_suffix('%')
+            .and_then(|n| n.parse::<f64>().ok())
+            .filter(|&n| n > 0.0 && n <= 100.0)
+            .ok_or_else(|| {
+                serde::de::Error::custom(
+                    "expected a percentage above 0% and at most 100%",
+                )
+            })
+    }
+}
+
+impl WindowDimension {
+    pub fn resolve(self, extent: Option<f64>, fallback: i32) -> f64 {
+        match self {
+            Self::Pixels(px) => px as f64,
+            Self::Percent(percent) => {
+                extent.map_or(fallback as f64, |size| size * percent / 100.0)
+            }
+        }
+    }
+}
+
 #[derive(PartialEq, Serialize, Deserialize, Clone, Debug)]
 pub struct Window {
-    #[serde(default = "default_window_width")]
-    pub width: i32,
-    #[serde(default = "default_window_height")]
-    pub height: i32,
+    #[serde(default = "default_width")]
+    pub width: WindowDimension,
+    #[serde(default = "default_height")]
+    pub height: WindowDimension,
     #[serde(default = "WindowMode::default")]
     pub mode: WindowMode,
     #[serde(default = "default_opacity")]
@@ -258,8 +302,8 @@ fn default_macos_unified_titlebar() -> bool {
 impl Default for Window {
     fn default() -> Window {
         Window {
-            width: default_window_width(),
-            height: default_window_height(),
+            width: default_width(),
+            height: default_height(),
             mode: WindowMode::default(),
             opacity: default_opacity(),
             opacity_cells: false,
@@ -320,5 +364,26 @@ impl Colorspace {
 impl Window {
     pub fn is_fullscreen(&self) -> bool {
         self.mode == WindowMode::Fullscreen
+    }
+}
+
+fn default_width() -> WindowDimension {
+    WindowDimension::Pixels(default_window_width())
+}
+
+fn default_height() -> WindowDimension {
+    WindowDimension::Pixels(default_window_height())
+}
+
+#[test]
+fn window_dimensions() {
+    let window: Window = toml::from_str("width = '62.5%'\nheight = 500").unwrap();
+    assert_eq!(window.width.resolve(Some(1600.0), 800), 1000.0);
+    assert_eq!(window.width.resolve(None, 800), 800.0);
+    assert_eq!(window.height.resolve(Some(900.0), 490), 500.0);
+    let encoded = toml::to_string(&window).unwrap();
+    assert_eq!(toml::from_str::<Window>(&encoded).unwrap(), window);
+    for invalid in ["0%", "-5%", "101%", "50", "NaN%"] {
+        assert!(toml::from_str::<Window>(&format!("width = '{invalid}'")).is_err());
     }
 }

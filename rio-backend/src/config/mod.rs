@@ -1636,8 +1636,8 @@ mod tests {
         // Mode should be overridden
         assert_eq!(result.window.mode, window::WindowMode::Maximized);
         // But other fields should be preserved
-        assert_eq!(result.window.width, 800);
-        assert_eq!(result.window.height, 600);
+        assert_eq!(result.window.width, window::WindowDimension::Pixels(800));
+        assert_eq!(result.window.height, window::WindowDimension::Pixels(600));
         assert_eq!(result.window.opacity, 0.75);
         assert!(result.window.blur.is_enabled());
     }
@@ -1778,8 +1778,8 @@ mod tests {
         // Window: opacity and blur overridden, others preserved
         assert_eq!(result.window.opacity, 1.0);
         assert!(result.window.blur.is_enabled());
-        assert_eq!(result.window.width, 1024);
-        assert_eq!(result.window.height, 768);
+        assert_eq!(result.window.width, window::WindowDimension::Pixels(1024));
+        assert_eq!(result.window.height, window::WindowDimension::Pixels(768));
 
         // Renderer: performance overridden, disable_unfocused_render preserved
         assert!(!result.renderer.disable_unfocused_render);

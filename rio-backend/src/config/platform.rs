@@ -36,9 +36,9 @@ pub struct PlatformConfig {
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct PlatformWindow {
     #[serde(default = "Option::default")]
-    pub width: Option<i32>,
+    pub width: Option<window::WindowDimension>,
     #[serde(default = "Option::default")]
-    pub height: Option<i32>,
+    pub height: Option<window::WindowDimension>,
     #[serde(default = "Option::default")]
     pub mode: Option<window::WindowMode>,
     #[serde(default = "Option::default")]

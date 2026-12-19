@@ -16,6 +16,7 @@ pub const DEFAULT_MINIMUM_WINDOW_WIDTH: i32 = 300;
 pub const APPLICATION_ID: &str = "Rio";
 
 pub fn create_window_builder(
+    event_loop: &rio_window::event_loop::ActiveEventLoop,
     title: &str,
     config: &Config,
     #[allow(unused_variables)] tab_id: Option<&str>,
@@ -163,11 +164,32 @@ pub fn create_window_builder(
                 window_builder = window_builder.with_maximized(true);
             }
             _ => {
+                use rio_backend::config::defaults::{
+                    default_window_height, default_window_width,
+                };
+                use rio_backend::config::window::WindowDimension::Percent;
+                let width = config.window.width;
+                let height = config.window.height;
+                let monitor =
+                    if matches!(width, Percent(_)) || matches!(height, Percent(_)) {
+                        event_loop
+                            .primary_monitor()
+                            .or_else(|| event_loop.available_monitors().next())
+                            .map(|m| m.size().to_logical::<f64>(m.scale_factor()))
+                    } else {
+                        None
+                    };
                 window_builder =
                     window_builder.with_inner_size(rio_window::dpi::LogicalSize {
-                        width: config.window.width,
-                        height: config.window.height,
-                    })
+                        width: width.resolve(
+                            monitor.map(|size| size.width),
+                            default_window_width(),
+                        ),
+                        height: height.resolve(
+                            monitor.map(|size| size.height),
+                            default_window_height(),
+                        ),
+                    });
             }
         };
     }

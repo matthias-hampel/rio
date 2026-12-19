@@ -9,6 +9,7 @@ use crate::screen::{Screen, ScreenWindowProperties};
 use assistant::Assistant;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use rio_backend::clipboard::Clipboard;
+use rio_backend::config::window::WindowMode;
 use rio_backend::config::Config as RioConfig;
 use rio_backend::error::{RioError, RioErrorLevel, RioErrorType};
 
@@ -900,7 +901,7 @@ impl<'a> RouteWindow<'a> {
     ) -> RouteWindow<'a> {
         #[allow(unused_mut)]
         let mut window_builder =
-            create_window_builder(window_name, config, tab_id, app_id, quake);
+            create_window_builder(event_loop, window_name, config, tab_id, app_id, quake);
 
         // The quake window starts hidden; the caller anchors it to the
         // monitor under the cursor and shows it (position changes on
@@ -933,6 +934,7 @@ impl<'a> RouteWindow<'a> {
             Screen::new(properties, config, event_proxy, font_library, open_url)
                 .expect("Screen not created");
 
+        let mut outer = winit_window.outer_size();
         if config.window.columns.is_some() || config.window.rows.is_some() {
             let (physical_width, physical_height) = compute_window_size_from_grid(
                 config.window.columns,
@@ -941,14 +943,28 @@ impl<'a> RouteWindow<'a> {
                 &screen.ctx().current().dimension,
                 winit_window.inner_size(),
             );
-            let _ = winit_window.request_inner_size(PhysicalSize {
-                width: physical_width,
-                height: physical_height,
-            });
-            if let Some(pos) =
-                centered_position(event_loop, physical_width, physical_height)
+            let requested = PhysicalSize::new(physical_width, physical_height);
+            let inner = winit_window.inner_size();
+            if winit_window.request_inner_size(requested).is_some() {
+                outer = winit_window.outer_size();
+            } else {
+                // Async resizes retain the existing window frame.
+                outer.width = requested.width + outer.width.saturating_sub(inner.width);
+                outer.height =
+                    requested.height + outer.height.saturating_sub(inner.height);
+            }
+        }
+
+        if !quake && config.window.mode == WindowMode::Windowed {
+            if let Some(monitor) = winit_window
+                .current_monitor()
+                .or_else(|| event_loop.primary_monitor())
             {
-                winit_window.set_outer_position(pos);
+                winit_window.set_outer_position(centered_position(
+                    monitor.position(),
+                    monitor.size(),
+                    outer,
+                ));
             }
         }
 
@@ -997,16 +1013,26 @@ impl<'a> RouteWindow<'a> {
 }
 
 fn centered_position(
-    event_loop: &ActiveEventLoop,
-    width: u32,
-    height: u32,
-) -> Option<PhysicalPosition<i32>> {
-    let monitor = event_loop.primary_monitor()?;
-    let monitor_size = monitor.size();
-    let monitor_pos = monitor.position();
-    let x = monitor_pos.x + (monitor_size.width as i32 - width as i32) / 2;
-    let y = monitor_pos.y + (monitor_size.height as i32 - height as i32) / 2;
-    Some(PhysicalPosition::new(x, y))
+    origin: PhysicalPosition<i32>,
+    display: PhysicalSize<u32>,
+    window: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    PhysicalPosition::new(
+        origin.x + (display.width as i32 - window.width as i32) / 2,
+        origin.y + (display.height as i32 - window.height as i32) / 2,
+    )
+}
+
+#[test]
+fn centers_window_on_offset_display() {
+    assert_eq!(
+        centered_position(
+            PhysicalPosition::new(-1920, 100),
+            PhysicalSize::new(1920, 1080),
+            PhysicalSize::new(1440, 540),
+        ),
+        PhysicalPosition::new(-1680, 370),
+    );
 }
 
 fn compute_window_size_from_grid(

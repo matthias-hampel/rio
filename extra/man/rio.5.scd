@@ -59,17 +59,19 @@ On Windows, the config file will be looked for in:
 
 This section documents the *[window]* table of the configuration file.
 
-*width* = _<integer>_
+*width* = _<integer>_ | _"<percentage>%"_
 
-	Window width in pixels.
+	Window width in logical pixels or a percentage of the primary monitor's
+	width (greater than 0% and at most 100%). For example, width = "75%".
 
-	Default: _600_
+	Default: _800_
 
-*height* = _<integer>_
+*height* = _<integer>_ | _"<percentage>%"_
 
-	Window height in pixels.
+	Window height in logical pixels or a percentage of the primary monitor's
+	height (greater than 0% and at most 100%). For example, height = "75%".
 
-	Default: _400_
+	Default: _490_
 
 *mode* = _"Windowed"_ | _"Maximized"_ | _"Fullscreen"_
 
