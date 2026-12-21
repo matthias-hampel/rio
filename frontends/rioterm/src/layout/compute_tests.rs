@@ -1837,3 +1837,33 @@ mod metrics {
         assert!(grid.inner[&nodes[1]].val.dimension.lines < lines);
     }
 }
+
+#[test]
+fn grid_centers_whole_cells_after_resize() {
+    let mut dim = ContextDimension::default();
+    dim.cell.cell_width = 10;
+    dim.cell.cell_height = 24;
+    let margin = Margin::new(36.0, 10.0, 12.0, 8.0);
+    for width in 800..821 {
+        for height in 480..529 {
+            dim.update_width(width as f32);
+            dim.update_height(height as f32);
+            let [x, y] =
+                dim.grid_origin([100.0, 50.0, dim.width, dim.height], margin, true);
+            assert_eq!(
+                dim.grid_origin([100.0, 50.0, dim.width, dim.height], margin, false),
+                [108.0, 86.0]
+            );
+            let left = x - 108.0;
+            let top = y - 86.0;
+            let right = dim.width - dim.columns as f32 * 10.0 - left;
+            let bottom = dim.height - dim.lines as f32 * 24.0 - top;
+            assert!((left - right).abs() <= 1.0);
+            assert!((top - bottom).abs() <= 1.0);
+        }
+    }
+    assert_eq!(
+        dim.grid_origin([0.0, 0.0, 1.0, 1.0], margin, true),
+        [8.0, 36.0]
+    );
+}

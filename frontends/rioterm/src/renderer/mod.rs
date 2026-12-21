@@ -257,7 +257,7 @@ impl Renderer {
             ignore_selection_fg_color: config.ignore_selection_fg_color,
             colors,
             navigation: config.navigation.clone(),
-            margin: config.margin,
+            margin: config.window_margin(),
             island,
             command_palette: {
                 let mut palette = command_palette::CommandPalette::new();
@@ -475,7 +475,7 @@ impl Renderer {
         }
 
         for grid_context in grid.contexts_mut().values_mut() {
-            let panel_rect = grid_context.layout_rect;
+            let [origin_x, origin_y] = grid_context.grid_origin(grid_scaled_margin);
             let context = grid_context.context_mut();
 
             let force_full_damage = has_active_changed || self.is_game_mode_enabled;
@@ -546,13 +546,6 @@ impl Renderer {
                 // grid uniform paints with.
                 let cell_width = layout.cell.cell_width as f32;
                 let cell_height = layout.cell.cell_height as f32;
-                // Rounded like the grid's own paint origin
-                // (screen/mod.rs panel_left/panel_top), so image quads
-                // and the clip rect sit exactly on the painted cell
-                // grid instead of up to half a pixel off.
-                let origin_x = (panel_rect[0] + grid_scaled_margin.left).round();
-                let origin_y = (panel_rect[1] + grid_scaled_margin.top).round();
-
                 // Images clip to the panel's cell grid, exactly like
                 // text: without this a wide image paints across split
                 // dividers onto neighbor panels.
@@ -774,10 +767,8 @@ impl Renderer {
                 let cell_h = dim.cell.cell_height as f32;
                 let cols = dim.columns.max(1) as f32;
                 let rows = dim.lines.max(1) as f32;
-                let panel_left =
-                    (grid_context.layout_rect[0] + grid_scaled_margin.left).round();
-                let panel_top =
-                    (grid_context.layout_rect[1] + grid_scaled_margin.top).round();
+                let [panel_left, panel_top] =
+                    grid_context.grid_origin(grid_scaled_margin);
                 let x = panel_left / scale_factor;
                 let y = panel_top / scale_factor;
                 let w = (cols * cell_w) / scale_factor;

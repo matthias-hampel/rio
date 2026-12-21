@@ -78,6 +78,24 @@ pub struct CellMetrics {
     pub face_y: f64,
 }
 
+impl CellMetrics {
+    /// Recover the font's natural height before rounding the row stride.
+    /// Compressed rows still bound the cursor to a single cell.
+    pub fn cursor_height(&self, line_height: f32) -> u32 {
+        ((self.face_height / f64::from(line_height)).round() as u32)
+            .min(self.cell_height)
+            .max(1)
+    }
+}
+
+#[test]
+fn cursor_height_excludes_extra_line_spacing() {
+    for (spacing, expected) in [(1.0, 17), (1.5, 17), (2.0, 17), (0.5, 8)] {
+        let cell = canonical_cell_metrics(8.0, 16.6 * spacing, 4.0, 0.0);
+        assert_eq!(cell.cursor_height(spacing as f32), expected);
+    }
+}
+
 impl Default for CellMetrics {
     fn default() -> Self {
         Self {

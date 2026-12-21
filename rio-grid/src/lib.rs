@@ -835,17 +835,21 @@ pub fn cursor_sprite_cell(
     color: [u8; 4],
     cell_w: u32,
     cell_h: u32,
+    cursor_h: u32,
 ) -> Option<(bool, CellText)> {
     let sprite = style.sprite();
-    let thickness = cursor_thickness(cell_h);
-    let slot = ensure_cursor_sprite_slot(grid, sprite, cell_w, cell_h, thickness)?;
+    let thickness = cursor_thickness(cursor_h);
+    let slot = ensure_cursor_sprite_slot(grid, sprite, cell_w, cursor_h, thickness)?;
     if slot.w == 0 || slot.h == 0 {
         return None;
     }
+    // Bearings are measured from the row bottom. Keep the sprite anchored
+    // to the same row top as the text, including for the underline.
+    let extra = cell_h.saturating_sub(cursor_h).min(i16::MAX as u32) as i16;
     let cursor_cell = CellText {
         glyph_pos: [slot.x as u32, slot.y as u32],
         glyph_size: [slot.w as u32, slot.h as u32],
-        bearings: [slot.bearing_x, slot.bearing_y],
+        bearings: [slot.bearing_x, slot.bearing_y.saturating_add(extra)],
         grid_pos: [col, row],
         color,
         atlas: CellText::ATLAS_GRAYSCALE,

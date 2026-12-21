@@ -195,7 +195,8 @@ pub struct Config {
     pub fonts: SugarloafFonts,
     #[serde(default = "default_editor")]
     pub editor: Shell,
-    #[serde(default = "default_margin", alias = "margin")]
+    /// Legacy top-level setting. Use window_margin() for layout.
+    #[serde(default = "default_margin")]
     pub margin: Margin,
     #[serde(default = "Panel::default")]
     pub panel: Panel,
@@ -373,6 +374,10 @@ pub fn create_config_file(path: Option<PathBuf>) {
 }
 
 impl Config {
+    pub fn window_margin(&self) -> Margin {
+        self.window.margin.unwrap_or(self.margin)
+    }
+
     #[cfg(test)]
     fn load_from_path(path: &PathBuf) -> Self {
         if path.exists() {
@@ -901,6 +906,29 @@ mod tests {
         assert_eq!(result.colors.foreground, colors::defaults::foreground());
         assert_eq!(result.colors.tabs_active, colors::defaults::tabs_active());
         assert_eq!(result.colors.cursor, colors::defaults::cursor());
+    }
+
+    #[test]
+    fn window_margin_precedence() {
+        let parse = |src: &str| toml::from_str::<Config>(src).unwrap().window_margin();
+        assert_eq!(parse(""), default_margin());
+        assert_eq!(
+            parse("margin = [15]\n[window]\nwidth = 800"),
+            Margin::all(15.0)
+        );
+        assert_eq!(
+            parse("[window]\nmargin = [5, 10]\n[panel]\nmargin = [1]"),
+            Margin::new(5.0, 10.0, 5.0, 10.0)
+        );
+        assert_eq!(
+            parse("margin = [15]\n[window]\nmargin = [0]"),
+            Margin::all(0.0)
+        );
+        assert_eq!(
+            parse("margin = [15]\n[window]\nmargin = [2]"),
+            default_margin()
+        );
+        assert!(toml::from_str::<Config>("[window]\nmargin = [1, 2, 3]").is_err());
     }
 
     #[test]

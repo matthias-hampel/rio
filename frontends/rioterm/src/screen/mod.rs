@@ -167,14 +167,15 @@ impl Screen<'_> {
         let raw_display_handle = window_properties.raw_display_handle;
         let window_id = window_properties.window_id;
 
+        let window_margin = config.window_margin();
         let padding_y_top = padding_top_from_config(
             &config.navigation,
-            config.margin.top,
+            window_margin.top,
             1,
             config.window.macos_use_unified_titlebar,
         );
 
-        let padding_y_bottom = config.margin.bottom;
+        let padding_y_bottom = window_margin.bottom;
         let sugarloaf_layout =
             RootStyle::new(scale as f32, config.fonts.size, config.line_height);
 
@@ -290,15 +291,15 @@ impl Screen<'_> {
         let rich_text_id = next_rich_text_id();
         let margin = Margin::new(
             padding_y_top,
-            config.margin.right,
+            window_margin.right,
             padding_y_bottom,
-            config.margin.left,
+            window_margin.left,
         );
         let scaled_margin = Margin::new(
             padding_y_top * scale as f32,
-            config.margin.right * scale as f32,
+            window_margin.right * scale as f32,
             padding_y_bottom * scale as f32,
-            config.margin.left * scale as f32,
+            window_margin.left * scale as f32,
         );
         let (text_dimensions, cell_metrics) = sugarloaf.compute_cell_metrics(
             config.fonts.size,
@@ -534,13 +535,14 @@ impl Screen<'_> {
         should_update_font_library: bool,
     ) {
         let num_tabs = self.ctx().len();
+        let window_margin = config.window_margin();
         let padding_y_top = padding_top_from_config(
             &config.navigation,
-            config.margin.top,
+            window_margin.top,
             num_tabs,
             config.window.macos_use_unified_titlebar,
         );
-        let padding_y_bottom = config.margin.bottom;
+        let padding_y_bottom = window_margin.bottom;
 
         if should_update_font_library {
             self.sugarloaf.update_font(font_library);
@@ -574,6 +576,7 @@ impl Screen<'_> {
         // them the new one.
         let colors = rio_backend::config::colors::term::List::from(&config.colors);
         self.context_manager.config.colors = colors;
+        self.context_manager.config.panel.center_grid = config.panel.center_grid;
         for grid in self.context_manager.contexts_mut() {
             for item in grid.contexts_mut().values_mut() {
                 item.val.terminal.lock().set_default_colors(colors);
@@ -587,13 +590,14 @@ impl Screen<'_> {
 
         let scale = self.sugarloaf.scale_factor();
         for context_grid in self.context_manager.contexts_mut() {
+            context_grid.set_center_grid(config.panel.center_grid);
             context_grid.update_line_height(config.line_height);
 
             context_grid.update_scaled_margin(Margin::new(
                 padding_y_top * scale,
-                config.margin.right * scale,
+                window_margin.right * scale,
                 padding_y_bottom * scale,
-                config.margin.left * scale,
+                window_margin.left * scale,
             ));
 
             // Update per-panel font size and line height BEFORE
@@ -1642,7 +1646,7 @@ impl Screen<'_> {
         // through the Taffy layout pass (`apply_taffy_layout`).
         let _ = self.renderer.margin.top
             + self.renderer.island.as_ref().map_or(0.0, |i| i.height());
-        let _ = config.margin.left;
+        let _ = config.window_margin().left;
         let rich_text_id = next_rich_text_id();
         self.context_manager
             .split_from_config(rich_text_id, false, config);
@@ -3994,9 +3998,7 @@ impl Screen<'_> {
                 let cell_height = layout.cell.cell_height as f32;
                 let scale_factor = self.sugarloaf.scale_factor();
 
-                let panel_rect = current_item.layout_rect;
-                let origin_x = panel_rect[0] + scaled_margin.left;
-                let origin_y = panel_rect[1] + scaled_margin.top;
+                let [origin_x, origin_y] = current_item.grid_origin(scaled_margin);
 
                 let current = self.context_manager.current();
                 let cursor = &current.renderable_content.cursor;
@@ -4015,7 +4017,7 @@ impl Screen<'_> {
                     cursor_px_x,
                     cursor_px_y,
                     cell_width,
-                    cell_height,
+                    layout.cell.cursor_height(layout.line_height) as f32,
                     cursor.content,
                     cursor.is_visible(),
                     current.route_id,
@@ -4056,11 +4058,12 @@ impl Screen<'_> {
         {
             struct PanelFrame {
                 route_id: usize,
-                layout_rect: [f32; 4],
+                grid_origin: [f32; 2],
                 cols: u32,
                 rows: u32,
                 cell_w: f32,
                 cell_h: f32,
+                cursor_h: u32,
                 font_px: f32,
                 visible_rows: Vec<
                     rio_backend::crosswords::grid::row::Row<
@@ -4151,6 +4154,7 @@ impl Screen<'_> {
                 .contexts_mut()
                 .iter_mut()
             {
+                let grid_origin = item.grid_origin(scaled_margin);
                 let ctx = &mut item.val;
                 let dim = ctx.dimension;
                 // Canonical integer cell stride — single source of
@@ -4277,11 +4281,12 @@ impl Screen<'_> {
                     .cursor_color(&term_colors, ctx.renderable_content.is_vi_mode);
                 panels.push(PanelFrame {
                     route_id: ctx.route_id,
-                    layout_rect: item.layout_rect,
+                    grid_origin,
                     cols: ctx.renderable_content.columns.max(1) as u32,
                     rows: ctx.renderable_content.screen_lines.max(1) as u32,
                     cell_w,
                     cell_h,
+                    cursor_h: dim.cell.cursor_height(dim.line_height),
                     font_px,
                     visible_rows,
                     row_styles,
@@ -4599,12 +4604,7 @@ impl Screen<'_> {
                 // `cursor.style()`):
                 // 1. Decide render style with strict priority:
                 // preedit > visible > focused > blink > shape.
-                // 2. Some(style): build the sprite for the block
-                // slot (drawn under text; the bg-tint uniforms
-                // below make the bg fragment paint the block +
-                // the text shader invert the underlying glyph)
-                // or the tail slot (bar/underline, drawn over
-                // text). None: both stay empty + zero uniforms.
+                // 2. Draw the block behind text and other shapes over it.
                 // 3. One `grid.set_cursor(block, tail)` call
                 // replaces both slots. It diffs against last
                 // frame and only dirties cursor buffers on
@@ -4640,6 +4640,7 @@ impl Screen<'_> {
                         cursor_color,
                         cell_w,
                         cell_h,
+                        p.cursor_h,
                     ) {
                         if is_block {
                             block_cursor = Some(cell);
@@ -4650,43 +4651,18 @@ impl Screen<'_> {
                 }
                 grid.set_cursor(block_cursor.as_slice(), tail_cursor.as_slice());
 
-                // Panel's grid origin in drawable-pixel space =
-                // window scaled_margin + the panel's layout rect
-                // offset inside the root container. Snap to integer
-                // pixels so `cell_size * grid_pos + grid_padding`
-                // always lands on pixel boundaries. Without this, a
-                // fractional margin (e.g. Taffy layout computing
-                // 10.5px offsets) shifts the whole grid half a pixel
-                // and the bg fragment's
-                // `floor((pixel - padding) / cell_size)` disagrees
-                // with the text vertex's `cell_size * grid_pos`
-                // about where cell boundaries are → visible seams.
-                let panel_left = (scaled_margin.left + p.layout_rect[0]).round();
-                let panel_top = (scaled_margin.top + p.layout_rect[1]).round();
+                let [panel_left, panel_top] = p.grid_origin;
 
-                // Bg-tint uniforms fire ONLY for the active block
-                // style — the bg shader paints the cursor cell in
-                // `cursor_bg_color` and the text shader swaps glyph
-                // fg to `cursor_color` (so the character inverts on
-                // top of the block). All other styles (bar /
-                // underline / hollow) draw via the sprite emitted
-                // above; their bg/text stays untouched. Same gate as
-                // .
-                let (cursor_pos, cursor_col_u, cursor_bg_u) =
-                    if matches!(render_style, Some(rio_grid::CursorRenderStyle::Block)) {
-                        (
-                            [p.cursor_col as u32, p.cursor_row as u32],
-                            [bg_col[0], bg_col[1], bg_col[2], bg_col[3]],
-                            [
-                                p.cursor_color[0],
-                                p.cursor_color[1],
-                                p.cursor_color[2],
-                                1.0,
-                            ],
-                        )
-                    } else {
-                        ([u32::MAX; 2], [0.0; 4], [0.0; 4])
-                    };
+                // The sprite paints the block. Only invert the glyph over it,
+                // since a background tint would also fill the line spacing.
+                let (cursor_pos, cursor_col_u) = if block_cursor.is_some() {
+                    (
+                        [p.cursor_col as u32, p.cursor_row as u32],
+                        [bg_col[0], bg_col[1], bg_col[2], bg_col[3]],
+                    )
+                } else {
+                    ([u32::MAX; 2], [0.0; 4])
+                };
 
                 let uniforms = rio_backend::sugarloaf::grid::GridUniforms {
                     projection:
@@ -4705,7 +4681,7 @@ impl Screen<'_> {
                     // handles the space outside all panels.
                     grid_padding: [panel_top, 0.0, 0.0, panel_left],
                     cursor_color: cursor_col_u,
-                    cursor_bg_color: cursor_bg_u,
+                    cursor_bg_color: [0.0; 4],
                     cell_size: [p.cell_w, p.cell_h],
                     grid_size: [p.cols, p.rows],
                     cursor_pos,
@@ -4870,9 +4846,7 @@ impl Screen<'_> {
 
         // Panel origin: layout_rect is relative to root container,
         // add scaled_margin to get absolute screen position
-        let panel_rect = current_item.layout_rect;
-        let origin_x = panel_rect[0] + scaled_margin.left;
-        let origin_y = panel_rect[1] + scaled_margin.top;
+        let [origin_x, origin_y] = current_item.grid_origin(scaled_margin);
 
         // Convert grid position to pixel position
         let pixel_x = origin_x + (anchor_col as f32 * cell_width) + (cell_width * 0.5);

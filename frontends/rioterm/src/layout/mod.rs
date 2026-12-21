@@ -215,6 +215,7 @@ pub struct ContextGrid<T: EventListener> {
 pub struct ContextGridItem<T: EventListener> {
     pub val: Context<T>,
     pub layout_rect: [f32; 4],
+    center_grid: bool,
     /// The rect the panel was last laid out at, so a relayout only
     /// touches the panels it moved.
     applied_rect: [f32; 4],
@@ -248,7 +249,14 @@ impl<T: rio_backend::event::EventListener> ContextGridItem<T> {
             winsize_pending: false,
             val: context,
             layout_rect: [0.0; 4],
+            center_grid: false,
         }
+    }
+
+    pub fn grid_origin(&self, margin: Margin) -> [f32; 2] {
+        self.val
+            .dimension
+            .grid_origin(self.layout_rect, margin, self.center_grid)
     }
 
     /// Push the panel's layout into its terminal and PTY.
@@ -497,6 +505,7 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
 
             // Update layout_rect if this node is a panel (exists in inner)
             if let Some(item) = self.inner.get_mut(&node) {
+                item.center_grid = self.panel_config.center_grid;
                 item.layout_rect = [abs_x, abs_y, layout.size.width, layout.size.height];
             }
 
@@ -1411,40 +1420,19 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
     }
 
     pub fn current_context_with_computed_dimension(&self) -> (&Context<T>, Margin) {
-        let len = self.inner.len();
-        if len <= 1 {
-            if let Some(item) = self.inner.get(&self.current) {
-                return (&item.val, self.scaled_margin);
-            } else if let Some(root) = self.root {
-                if let Some(item) = self.inner.get(&root) {
-                    return (&item.val, self.scaled_margin);
-                }
-            }
-            panic!("Grid is in an invalid state - no contexts available");
-        }
-
-        if let Some(current_item) = self.inner.get(&self.current) {
-            // For multi-panel layouts, the margin must include the panel's
-            // absolute offset so that mouse coordinates (which are relative
-            // to the window) are correctly translated to panel-local grid
-            // positions.
-            let [abs_x, abs_y, _, _] = current_item.layout_rect;
-            let margin = Margin {
-                left: self.scaled_margin.left + abs_x,
-                top: self.scaled_margin.top + abs_y,
-                right: self.scaled_margin.right,
-                bottom: self.scaled_margin.bottom,
-            };
-            (&current_item.val, margin)
-        } else {
-            log::error!("Current key {:?} not found in grid", self.current);
-            if let Some(root) = self.root {
-                if let Some(item) = self.inner.get(&root) {
-                    return (&item.val, self.scaled_margin);
-                }
-            }
-            panic!("Grid is in an invalid state - no contexts available");
-        }
+        let item = self
+            .current_item()
+            .or_else(|| self.root.and_then(|root| self.inner.get(&root)))
+            .expect("Grid is in an invalid state - no contexts available");
+        let [left, top] = item.grid_origin(self.scaled_margin);
+        (
+            &item.val,
+            Margin {
+                left,
+                top,
+                ..self.scaled_margin
+            },
+        )
     }
 
     #[inline]
@@ -1499,6 +1487,13 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
         } else {
             log::error!("Current key {:?} not found in grid", self.current);
             ContextDimension::default()
+        }
+    }
+
+    pub fn set_center_grid(&mut self, enabled: bool) {
+        self.panel_config.center_grid = enabled;
+        for item in self.inner.values_mut() {
+            item.center_grid = enabled;
         }
     }
 
@@ -1605,9 +1600,7 @@ impl<T: rio_backend::event::EventListener> ContextGrid<T> {
 
         // Update positions from layout_rect for all panels
         for item in self.inner.values_mut() {
-            let x = item.layout_rect[0] + self.scaled_margin.left;
-            let y = item.layout_rect[1] + self.scaled_margin.top;
-            item.set_position([x, y]);
+            item.set_position(item.grid_origin(self.scaled_margin));
         }
     }
 
@@ -1843,6 +1836,21 @@ impl Default for ContextDimension {
 }
 
 impl ContextDimension {
+    /// Center whole cells inside the panel without moving split borders.
+    /// Snap once in physical pixels so painting and hit testing agree.
+    fn grid_origin(&self, rect: [f32; 4], margin: Margin, center: bool) -> [f32; 2] {
+        let [x, y, width, height] = rect;
+        if !center {
+            return [(margin.left + x).round(), (margin.top + y).round()];
+        }
+        let spare_x = width - self.columns as f32 * self.cell.cell_width as f32;
+        let spare_y = height - self.lines as f32 * self.cell.cell_height as f32;
+        [
+            (margin.left + x + spare_x.max(0.0) * 0.5).round(),
+            (margin.top + y + spare_y.max(0.0) * 0.5).round(),
+        ]
+    }
+
     pub fn build(
         width: f32,
         height: f32,
