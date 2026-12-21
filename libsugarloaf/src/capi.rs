@@ -1438,10 +1438,6 @@ pub unsafe extern "C" fn sl_render_surface(
             }
         }
 
-        // Cursor: pick the render style, emit its sprite into the block
-        // or tail slot, and (for the block style only) set the bg-tint
-        // uniforms so the bg shader paints the cell and the text shader
-        // inverts the glyph on top.
         let render_style = rio_grid::cursor_render_style(rio_grid::CursorRenderInputs {
             visible: cursor_visible,
             focused,
@@ -1464,6 +1460,7 @@ pub unsafe extern "C" fn sl_render_surface(
                 color,
                 cw,
                 ch,
+                metrics.cursor_height(line_height),
             ) {
                 if is_block {
                     block_cursor = Some(cell);
@@ -1482,16 +1479,16 @@ pub unsafe extern "C" fn sl_render_surface(
             cursor_b as f32 / 255.0,
             1.0,
         ];
-        let (cursor_pos, cursor_col_u, cursor_bg_u) =
-            if matches!(render_style, Some(rio_grid::CursorRenderStyle::Block)) {
-                (
-                    [cursor_col as u32, cursor_line as u32],
-                    [bg_col[0], bg_col[1], bg_col[2], bg_col[3]],
-                    cursor_color_f,
-                )
-            } else {
-                ([u32::MAX; 2], [0.0; 4], [0.0; 4])
-            };
+        // The sprite paints the block. Only invert the glyph over it,
+        // since a background tint would also fill the line spacing.
+        let (cursor_pos, cursor_col_u) = if block_cursor.is_some() {
+            (
+                [cursor_col as u32, cursor_line as u32],
+                [bg_col[0], bg_col[1], bg_col[2], bg_col[3]],
+            )
+        } else {
+            ([u32::MAX; 2], [0.0; 4])
+        };
 
         let uniforms = GridUniforms {
             projection: sugarloaf::components::core::orthographic_projection(
@@ -1500,7 +1497,7 @@ pub unsafe extern "C" fn sl_render_surface(
             ),
             grid_padding: sl.grid_padding,
             cursor_color: cursor_col_u,
-            cursor_bg_color: cursor_bg_u,
+            cursor_bg_color: [0.0; 4],
             cell_size: [cell_w, cell_h],
             grid_size: [cols as u32, rows as u32],
             cursor_pos,

@@ -4015,7 +4015,7 @@ impl Screen<'_> {
                     cursor_px_x,
                     cursor_px_y,
                     cell_width,
-                    cell_height,
+                    layout.cell.cursor_height(layout.line_height) as f32,
                     cursor.content,
                     cursor.is_visible(),
                     current.route_id,
@@ -4061,6 +4061,7 @@ impl Screen<'_> {
                 rows: u32,
                 cell_w: f32,
                 cell_h: f32,
+                cursor_h: u32,
                 font_px: f32,
                 visible_rows: Vec<
                     rio_backend::crosswords::grid::row::Row<
@@ -4282,6 +4283,7 @@ impl Screen<'_> {
                     rows: ctx.renderable_content.screen_lines.max(1) as u32,
                     cell_w,
                     cell_h,
+                    cursor_h: dim.cell.cursor_height(dim.line_height),
                     font_px,
                     visible_rows,
                     row_styles,
@@ -4599,12 +4601,7 @@ impl Screen<'_> {
                 // `cursor.style()`):
                 // 1. Decide render style with strict priority:
                 // preedit > visible > focused > blink > shape.
-                // 2. Some(style): build the sprite for the block
-                // slot (drawn under text; the bg-tint uniforms
-                // below make the bg fragment paint the block +
-                // the text shader invert the underlying glyph)
-                // or the tail slot (bar/underline, drawn over
-                // text). None: both stay empty + zero uniforms.
+                // 2. Draw the block behind text and other shapes over it.
                 // 3. One `grid.set_cursor(block, tail)` call
                 // replaces both slots. It diffs against last
                 // frame and only dirties cursor buffers on
@@ -4640,6 +4637,7 @@ impl Screen<'_> {
                         cursor_color,
                         cell_w,
                         cell_h,
+                        p.cursor_h,
                     ) {
                         if is_block {
                             block_cursor = Some(cell);
@@ -4664,29 +4662,16 @@ impl Screen<'_> {
                 let panel_left = (scaled_margin.left + p.layout_rect[0]).round();
                 let panel_top = (scaled_margin.top + p.layout_rect[1]).round();
 
-                // Bg-tint uniforms fire ONLY for the active block
-                // style — the bg shader paints the cursor cell in
-                // `cursor_bg_color` and the text shader swaps glyph
-                // fg to `cursor_color` (so the character inverts on
-                // top of the block). All other styles (bar /
-                // underline / hollow) draw via the sprite emitted
-                // above; their bg/text stays untouched. Same gate as
-                // .
-                let (cursor_pos, cursor_col_u, cursor_bg_u) =
-                    if matches!(render_style, Some(rio_grid::CursorRenderStyle::Block)) {
-                        (
-                            [p.cursor_col as u32, p.cursor_row as u32],
-                            [bg_col[0], bg_col[1], bg_col[2], bg_col[3]],
-                            [
-                                p.cursor_color[0],
-                                p.cursor_color[1],
-                                p.cursor_color[2],
-                                1.0,
-                            ],
-                        )
-                    } else {
-                        ([u32::MAX; 2], [0.0; 4], [0.0; 4])
-                    };
+                // The sprite paints the block. Only invert the glyph over it,
+                // since a background tint would also fill the line spacing.
+                let (cursor_pos, cursor_col_u) = if block_cursor.is_some() {
+                    (
+                        [p.cursor_col as u32, p.cursor_row as u32],
+                        [bg_col[0], bg_col[1], bg_col[2], bg_col[3]],
+                    )
+                } else {
+                    ([u32::MAX; 2], [0.0; 4])
+                };
 
                 let uniforms = rio_backend::sugarloaf::grid::GridUniforms {
                     projection:
@@ -4705,7 +4690,7 @@ impl Screen<'_> {
                     // handles the space outside all panels.
                     grid_padding: [panel_top, 0.0, 0.0, panel_left],
                     cursor_color: cursor_col_u,
-                    cursor_bg_color: cursor_bg_u,
+                    cursor_bg_color: [0.0; 4],
                     cell_size: [p.cell_w, p.cell_h],
                     grid_size: [p.cols, p.rows],
                     cursor_pos,
