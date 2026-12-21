@@ -59,6 +59,14 @@ On Windows, the config file will be looked for in:
 
 This section documents the *[window]* table of the configuration file.
 
+*margin* = _[<number>, ...]_
+
+	Space around the entire terminal layout. Use one value for all sides,
+	two for vertical and horizontal, or four for top, right, bottom and left.
+	This overrides the legacy top-level *margin* when both are set.
+
+	Default: _[2]_
+
 *width* = _<integer>_
 
 	Window width in pixels.

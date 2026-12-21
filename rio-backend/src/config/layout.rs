@@ -3,6 +3,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 // Panel configuration for split layouts
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Panel {
+    /// Distribute unused pixels evenly around the terminal grid.
+    #[serde(default, rename = "center-grid")]
+    pub center_grid: bool,
     #[serde(default = "default_panel_margin")]
     pub margin: Margin,
     #[serde(default = "default_panel_padding")]
@@ -20,6 +23,7 @@ pub struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self {
+            center_grid: false,
             margin: default_panel_margin(),
             padding: default_panel_padding(),
             row_gap: default_row_gap(),
@@ -229,6 +233,12 @@ mod tests {
     #[test]
     fn test_panel_default() {
         let panel = Panel::default();
+        assert!(!panel.center_grid);
+        assert!(
+            !toml::from_str::<Panel>("padding = [10]")
+                .unwrap()
+                .center_grid
+        );
         assert_eq!(panel.margin, Margin::all(2.0));
         assert_eq!(panel.row_gap, 0.0);
         assert_eq!(panel.column_gap, 0.0);
@@ -241,6 +251,7 @@ mod tests {
         let toml_str = r#"
             [panel]
             margin = [8]
+            center-grid = true
             row-gap = 2
             column-gap = 3
         "#;
@@ -251,6 +262,7 @@ mod tests {
         }
 
         let config: Config = toml::from_str(toml_str).unwrap();
+        assert!(config.panel.center_grid);
         assert_eq!(config.panel.margin, Margin::all(8.0));
         assert_eq!(config.panel.row_gap, 2.0);
         assert_eq!(config.panel.column_gap, 3.0);

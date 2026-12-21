@@ -181,6 +181,9 @@ impl<'de> Deserialize<'de> for WindowBlur {
 
 #[derive(PartialEq, Serialize, Deserialize, Clone, Debug)]
 pub struct Window {
+    /// None falls back to the legacy top-level margin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin: Option<crate::config::layout::Margin>,
     #[serde(default = "default_window_width")]
     pub width: i32,
     #[serde(default = "default_window_height")]
@@ -258,6 +261,7 @@ fn default_macos_unified_titlebar() -> bool {
 impl Default for Window {
     fn default() -> Window {
         Window {
+            margin: None,
             width: default_window_width(),
             height: default_window_height(),
             mode: WindowMode::default(),
